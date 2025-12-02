@@ -3,7 +3,7 @@ const cors = require("cors");
 const app = express();
 require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
-const stripe = require("stripe")(process.env.STRIPE_SECURE);
+const stripe = require("stripe")(process.env.STRIPE_SECRET);
 
 const port = process.env.PORT || 5000;
 
@@ -30,6 +30,18 @@ async function run() {
     const parcelsCollection = db.collection("parcels");
 
     // parcel api
+    // app.get("/parcels", async (req, res) => {
+    //   const query = {};
+    //   const { email } = req.query;
+    //   if (email) {
+    //     query.senderEmail = email;
+    //   }
+    //   const options = { sort: { createdAt: -1 } };
+    //   const cursor = parcelsCollection.find(query, options);
+    //   const result = await cursor.toArray();
+    //   res.send(result);
+    // });
+
     app.get("/parcels", async (req, res) => {
       const query = {};
       const { email } = req.query;
@@ -37,7 +49,7 @@ async function run() {
         query.senderEmail = email;
       }
       const options = { sort: { createdAt: -1 } };
-      const cursor = parcelsCollection.find(query, options);
+      const cursor = parcelsCollection.find(query);
       const result = await cursor.toArray();
       res.send(result);
     });
@@ -115,3 +127,164 @@ app.get("/", (req, res) => {
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
 });
+
+// const express = require("express");
+// const cors = require("cors");
+// const app = express();
+// require("dotenv").config();
+// const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
+
+// // Stripe init
+// const stripe = require("stripe")(process.env.STRIPE_SECRET);
+
+// const port = process.env.PORT || 5000;
+
+// // middleware
+// app.use(express.json());
+// app.use(cors());
+
+// // MongoDB
+// const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.mulyrzf.mongodb.net/?retryWrites=true&w=majority`;
+
+// const client = new MongoClient(uri, {
+//   serverApi: {
+//     version: ServerApiVersion.v1,
+//     strict: true,
+//     deprecationErrors: true,
+//   },
+// });
+
+// async function run() {
+//   try {
+//     await client.connect();
+//     const db = client.db("zap-shift-server");
+//     const parcelsCollection = db.collection("parcels");
+
+//     // ============================
+//     //       GET MY PARCELS
+//     // ============================
+//     app.get("/parcels", async (req, res) => {
+//       try {
+//         const query = {};
+//         const { email } = req.query;
+
+//         if (email) {
+//           query.senderEmail = email;
+//         }
+
+//         // const options = { sort: { createdAt: -1 } };
+//         const result = await parcelsCollection.find(query, options).toArray();
+
+//         res.send(result);
+//       } catch (error) {
+//         res.status(500).send({ error: error.message });
+//       }
+//     });
+
+//     // ============================
+//     //     GET SINGLE PARCEL
+//     // ============================
+//     app.get("/parcels/:id", async (req, res) => {
+//       try {
+//         const id = req.params.id;
+//         const result = await parcelsCollection.findOne({_id: new ObjectId(id),
+//         });
+
+//         res.send(result);
+//       } catch (error) {
+//         res.status(500).send({ error: error.message });
+//       }
+//     });
+
+//     // ============================
+//     //       CREATE PARCEL
+//     // ============================
+//     app.post("/parcels", async (req, res) => {
+//       try {
+//         const parcel = req.body;
+//         parcel.createdAt = new Date();
+
+//         const result = await parcelsCollection.insertOne(parcel);
+//         res.send(result);
+//       } catch (error) {
+//         res.status(500).send({ error: error.message });
+//       }
+//     });
+
+//     // ============================
+//     //       DELETE PARCEL
+//     // ============================
+//     app.delete("/parcels/:id", async (req, res) => {
+//       try {
+//         const id = req.params.id;
+
+//         const result = await parcelsCollection.deleteOne({
+//           _id: new ObjectId(id),
+//         });
+
+//         res.send(result);
+//       } catch (error) {
+//         res.status(500).send({ error: error.message });
+//       }
+//     });
+
+//     // ============================
+//     //     STRIPE PAYMENT
+//     // ============================
+//     app.post("/create-checkout-session", async (req, res) => {
+//       try {
+//         const paymentInfo = req.body;
+//         const amount = Math.round(Number(paymentInfo.cost) * 100);
+
+//         const session = await stripe.checkout.sessions.create({
+//           line_items: [
+//             {
+//               price_data: {
+//                 currency: "USD",
+//                 unit_amount: amount,
+//                 product_data: {
+//                   name: paymentInfo.parcelName,
+//                 },
+//               },
+//               quantity: 1,
+//             },
+//           ],
+//           customer_email: paymentInfo.senderEmail,
+//           mode: "payment",
+//           metadata: {
+//             parcelId: paymentInfo.parcelId,
+//           },
+//           success_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-success`,
+//           cancel_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-canceled`,
+//         });
+
+//         res.send({ url: session.url });
+//       } catch (error) {
+//         console.log("Stripe Error:", error);
+//         res.status(500).send({ error: error.message });
+//       }
+//     });
+
+//     // Check DB connected
+//     await client.db("admin").command({ ping: 1 });
+//     console.log("MongoDB connected successfully!");
+//   } catch (error) {
+//     console.log("DB error:", error);
+//   }
+// }
+
+// run().catch(console.dir);
+
+// // ============================
+// //         ROOT ROUTE
+// // ============================
+// app.get("/", (req, res) => {
+//   res.send("Zap is shifting shifting");
+// });
+
+// // ============================
+// //         SERVER START
+// // ============================
+// app.listen(port, () => {
+//   console.log(`Server running on port ${port}`);
+// });
