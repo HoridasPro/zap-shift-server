@@ -87,25 +87,47 @@ async function run() {
           {
             // Provide the exact Price ID (for example, price_1234) of the product you want to sell
             price_data: {
-              currency: "USD",
+              currency: "usd",
               unit_amount: amount,
               product_data: {
-                name: paymentInfo.parcelName,
+                name: `please pay for ${paymentInfo.parcelName}`,
               },
             },
             quantity: 1,
           },
         ],
-        customer_email: paymentInfo.senderEmail,
         mode: "payment",
         metadata: {
           parcelId: paymentInfo.parcelId,
         },
-        success_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-success`,
-        cancel_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-canceled`,
+        customer_email: paymentInfo.senderEmail,
+        success_url: `${process.env.SIDE_DOMAIN}/dashboard/paymentSuccess?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${process.env.SIDE_DOMAIN}/dashboard/paymentCancelled`,
       });
       console.log(session);
       res.send({ url: session.url });
+    });
+
+    // for the patch
+    app.patch("/payment-success", async (req, res) => {
+      const sessionId = req.query.session_id;
+      console.log("payment seccess", sessionId);
+      res.send({ seccess: true });
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      // console.log("session retrieve", session);
+
+      if (session.payment_status === "paid") {
+        const id = session.metadata.parcelId;
+        const query = { _id: new ObjectId(id) };
+        const update = {
+          $set: {
+            paymentStatus: "paid",
+          },
+        };
+        const result = await parcelsCollection.updateOne(query, update);
+        res.send(result);
+      }
+      res.send({ success: false });
     });
 
     // Send a ping to confirm a successful connection
@@ -127,164 +149,3 @@ app.get("/", (req, res) => {
 app.listen(port, () => {
   console.log(`Example app listening on port ${port}`);
 });
-
-// const express = require("express");
-// const cors = require("cors");
-// const app = express();
-// require("dotenv").config();
-// const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
-
-// // Stripe init
-// const stripe = require("stripe")(process.env.STRIPE_SECRET);
-
-// const port = process.env.PORT || 5000;
-
-// // middleware
-// app.use(express.json());
-// app.use(cors());
-
-// // MongoDB
-// const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.mulyrzf.mongodb.net/?retryWrites=true&w=majority`;
-
-// const client = new MongoClient(uri, {
-//   serverApi: {
-//     version: ServerApiVersion.v1,
-//     strict: true,
-//     deprecationErrors: true,
-//   },
-// });
-
-// async function run() {
-//   try {
-//     await client.connect();
-//     const db = client.db("zap-shift-server");
-//     const parcelsCollection = db.collection("parcels");
-
-//     // ============================
-//     //       GET MY PARCELS
-//     // ============================
-//     app.get("/parcels", async (req, res) => {
-//       try {
-//         const query = {};
-//         const { email } = req.query;
-
-//         if (email) {
-//           query.senderEmail = email;
-//         }
-
-//         // const options = { sort: { createdAt: -1 } };
-//         const result = await parcelsCollection.find(query, options).toArray();
-
-//         res.send(result);
-//       } catch (error) {
-//         res.status(500).send({ error: error.message });
-//       }
-//     });
-
-//     // ============================
-//     //     GET SINGLE PARCEL
-//     // ============================
-//     app.get("/parcels/:id", async (req, res) => {
-//       try {
-//         const id = req.params.id;
-//         const result = await parcelsCollection.findOne({_id: new ObjectId(id),
-//         });
-
-//         res.send(result);
-//       } catch (error) {
-//         res.status(500).send({ error: error.message });
-//       }
-//     });
-
-//     // ============================
-//     //       CREATE PARCEL
-//     // ============================
-//     app.post("/parcels", async (req, res) => {
-//       try {
-//         const parcel = req.body;
-//         parcel.createdAt = new Date();
-
-//         const result = await parcelsCollection.insertOne(parcel);
-//         res.send(result);
-//       } catch (error) {
-//         res.status(500).send({ error: error.message });
-//       }
-//     });
-
-//     // ============================
-//     //       DELETE PARCEL
-//     // ============================
-//     app.delete("/parcels/:id", async (req, res) => {
-//       try {
-//         const id = req.params.id;
-
-//         const result = await parcelsCollection.deleteOne({
-//           _id: new ObjectId(id),
-//         });
-
-//         res.send(result);
-//       } catch (error) {
-//         res.status(500).send({ error: error.message });
-//       }
-//     });
-
-//     // ============================
-//     //     STRIPE PAYMENT
-//     // ============================
-//     app.post("/create-checkout-session", async (req, res) => {
-//       try {
-//         const paymentInfo = req.body;
-//         const amount = Math.round(Number(paymentInfo.cost) * 100);
-
-//         const session = await stripe.checkout.sessions.create({
-//           line_items: [
-//             {
-//               price_data: {
-//                 currency: "USD",
-//                 unit_amount: amount,
-//                 product_data: {
-//                   name: paymentInfo.parcelName,
-//                 },
-//               },
-//               quantity: 1,
-//             },
-//           ],
-//           customer_email: paymentInfo.senderEmail,
-//           mode: "payment",
-//           metadata: {
-//             parcelId: paymentInfo.parcelId,
-//           },
-//           success_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-success`,
-//           cancel_url: `${process.env.SIDE_DOMAIN}/dashboard/payment-canceled`,
-//         });
-
-//         res.send({ url: session.url });
-//       } catch (error) {
-//         console.log("Stripe Error:", error);
-//         res.status(500).send({ error: error.message });
-//       }
-//     });
-
-//     // Check DB connected
-//     await client.db("admin").command({ ping: 1 });
-//     console.log("MongoDB connected successfully!");
-//   } catch (error) {
-//     console.log("DB error:", error);
-//   }
-// }
-
-// run().catch(console.dir);
-
-// // ============================
-// //         ROOT ROUTE
-// // ============================
-// app.get("/", (req, res) => {
-//   res.send("Zap is shifting shifting");
-// });
-
-// // ============================
-// //         SERVER START
-// // ============================
-// app.listen(port, () => {
-//   console.log(`Server running on port ${port}`);
-// });
