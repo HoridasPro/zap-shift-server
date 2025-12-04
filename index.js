@@ -1,11 +1,22 @@
 const express = require("express");
 const cors = require("cors");
 const app = express();
+
 require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const stripe = require("stripe")(process.env.STRIPE_SECRET);
 
 const port = process.env.PORT || 5000;
+
+const crypto = require("crypto");
+
+function generateTrackingId() {
+  const prefix = "ZAP"; // your brand prefix
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, ""); // YYYYMMDD
+  const randomPart = crypto.randomBytes(3).toString("hex").toUpperCase(); // 6-digit hex
+
+  return `${prefix}-${date}-${randomPart}`;
+}
 
 // midleware
 app.use(express.json());
@@ -28,19 +39,7 @@ async function run() {
     await client.connect();
     const db = client.db("zap-shift-server");
     const parcelsCollection = db.collection("parcels");
-
-    // parcel api
-    // app.get("/parcels", async (req, res) => {
-    //   const query = {};
-    //   const { email } = req.query;
-    //   if (email) {
-    //     query.senderEmail = email;
-    //   }
-    //   const options = { sort: { createdAt: -1 } };
-    //   const cursor = parcelsCollection.find(query, options);
-    //   const result = await cursor.toArray();
-    //   res.send(result);
-    // });
+    const paymentsCollection = db.collection("payments");
 
     app.get("/parcels", async (req, res) => {
       const query = {};
@@ -49,7 +48,7 @@ async function run() {
         query.senderEmail = email;
       }
       const options = { sort: { createdAt: -1 } };
-      const cursor = parcelsCollection.find(query);
+      const cursor = parcelsCollection.find(query, options);
       const result = await cursor.toArray();
       res.send(result);
     });
@@ -99,6 +98,7 @@ async function run() {
         mode: "payment",
         metadata: {
           parcelId: paymentInfo.parcelId,
+          parcelName: paymentInfo.parcelName,
         },
         customer_email: paymentInfo.senderEmail,
         success_url: `${process.env.SIDE_DOMAIN}/dashboard/paymentSuccess?session_id={CHECKOUT_SESSION_ID}`,
@@ -109,26 +109,106 @@ async function run() {
     });
 
     // for the patch
+
     app.patch("/payment-success", async (req, res) => {
       const sessionId = req.query.session_id;
-      console.log("payment seccess", sessionId);
-      res.send({ seccess: true });
+
       const session = await stripe.checkout.sessions.retrieve(sessionId);
-      // console.log("session retrieve", session);
+      const trackingId = generateTrackingId();
 
       if (session.payment_status === "paid") {
+        const paymentIntent = session.payment_intent;
+
+        // ---- Prevent duplicate payment ----
+        const existingPayment = await paymentsCollection.findOne({
+          transactionId: paymentIntent,
+        });
+
+        if (existingPayment) {
+          return res.send({
+            success: true,
+            message: "Payment already processed",
+            paymentInfo: existingPayment,
+          });
+        }
+
         const id = session.metadata.parcelId;
         const query = { _id: new ObjectId(id) };
+
         const update = {
           $set: {
             paymentStatus: "paid",
+             trackingId: trackingId,
           },
         };
+
         const result = await parcelsCollection.updateOne(query, update);
-        res.send(result);
+
+        const payment = {
+          amount: session.amount_total / 100,
+          currency: session.currency,
+          customerEmail: session.customer_email,
+          parcelId: session.metadata.parcelId,
+          parcelName: session.metadata.parcelName,
+          transactionId: paymentIntent,
+          trackingId: trackingId,
+          paymentStatus: session.payment_status,
+          paidAt: new Date(),
+        };
+
+        const resultPayment = await paymentsCollection.insertOne(payment);
+
+        return res.send({
+          success: true,
+          modifyParcel: result,
+          transactionId: paymentIntent,
+          trackingId: trackingId,
+          paymentInfo: resultPayment,
+        });
       }
-      res.send({ success: false });
+
+      return res.send({ success: false });
     });
+
+    // app.patch("/payment-success", async (req, res) => {
+    //   const sessionId = req.query.session_id;
+    //   console.log("payment seccess", sessionId);
+    //   res.send({ seccess: true });
+    //   const session = await stripe.checkout.sessions.retrieve(sessionId);
+    //   // console.log("session retrieve", session);
+
+    //   if (session.payment_status === "paid") {
+    //     const id = session.metadata.parcelId;
+    //     const query = { _id: new ObjectId(id) };
+    //     const update = {
+    //       $set: {
+    //         paymentStatus: "paid",
+    //         trackingId: generateTrackingId(),
+    //       },
+    //     };
+    //     const result = await parcelsCollection.updateOne(query, update);
+    //     const payment = {
+    //       amount: session.amount_total / 100,
+    //       currency: session.currency,
+    //       customerEmail: session.customer_email,
+    //       parcelId: session.metadata.parcelId,
+    //       parcelName: session.metadata.parcelName,
+    //       transactionId: session.payment_intent,
+    //       paymentStatus: session.paymentStatus,
+    //       paidAt: new Date(),
+    //     };
+    //     if (session.payment_status === "paid") {
+    //       const resultPayment = await paymentsCollection.insertOne(payment);
+    //       res.send({
+    //         success: true,
+    //         modifyParcel: result,
+    //         paymentInfo: resultPayment,
+    //       });
+    //     }
+    //     res.send(result);
+    //   }
+    //   // res.send({ success: false });
+    // });
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
